@@ -177,6 +177,8 @@ export const BoardDetailSchema = z.object({
       publicId: z.string(),
       name: z.string(),
       index: z.number(),
+      position: z.string().nullable(),
+      stackPosition: z.string().nullable(),
       cards: z.array(boardDetailCardSchema),
     }),
   ),
@@ -236,6 +238,8 @@ export const BoardBySlugSchema = z.object({
       publicId: z.string(),
       name: z.string(),
       index: z.number(),
+      position: z.string().nullable(),
+      stackPosition: z.string().nullable(),
       cards: z.array(
         z.object({
           publicId: z.string(),

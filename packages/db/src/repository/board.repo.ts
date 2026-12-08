@@ -82,7 +82,11 @@ export const getAllByWorkspaceId = async (
           name: true,
         },
         where: isNull(lists.deletedAt),
-        orderBy: [asc(lists.position), asc(lists.id)],
+        orderBy: [
+          asc(lists.position),
+          sql`${lists.stackPosition} ASC NULLS FIRST`,
+          asc(lists.id),
+        ],
       },
       labels: {
         columns: {
@@ -341,6 +345,8 @@ export const getByPublicId = async (
           publicId: true,
           name: true,
           boardId: true,
+          position: true,
+          stackPosition: true,
         },
         with: {
           cards: {
@@ -436,7 +442,11 @@ export const getByPublicId = async (
             ? inArray(lists.publicId, filters.lists)
             : undefined,
         ),
-        orderBy: [asc(lists.position), asc(lists.id)],
+        orderBy: [
+          asc(lists.position),
+          sql`${lists.stackPosition} ASC NULLS FIRST`,
+          asc(lists.id),
+        ],
       },
       allLists: {
         columns: {
@@ -444,7 +454,11 @@ export const getByPublicId = async (
           name: true,
         },
         where: isNull(lists.deletedAt),
-        orderBy: [asc(lists.position), asc(lists.id)],
+        orderBy: [
+          asc(lists.position),
+          sql`${lists.stackPosition} ASC NULLS FIRST`,
+          asc(lists.id),
+        ],
       },
     },
     where: and(
@@ -652,6 +666,8 @@ export const getBySlug = async (
           publicId: true,
           name: true,
           boardId: true,
+          position: true,
+          stackPosition: true,
         },
         with: {
           cards: {
@@ -718,7 +734,11 @@ export const getBySlug = async (
             ? inArray(lists.publicId, filters.lists)
             : undefined,
         ),
-        orderBy: [asc(lists.position), asc(lists.id)],
+        orderBy: [
+          asc(lists.position),
+          sql`${lists.stackPosition} ASC NULLS FIRST`,
+          asc(lists.id),
+        ],
       },
       allLists: {
         columns: {
@@ -726,7 +746,11 @@ export const getBySlug = async (
           name: true,
         },
         where: isNull(lists.deletedAt),
-        orderBy: [asc(lists.position), asc(lists.id)],
+        orderBy: [
+          asc(lists.position),
+          sql`${lists.stackPosition} ASC NULLS FIRST`,
+          asc(lists.id),
+        ],
       },
     },
     where: and(

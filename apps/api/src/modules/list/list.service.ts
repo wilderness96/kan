@@ -1,4 +1,8 @@
-import { Injectable, InternalServerErrorException } from "@nestjs/common";
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+} from "@nestjs/common";
 
 import * as boardRepo from "@kan/db/repository/board.repo";
 import * as cardRepo from "@kan/db/repository/card.repo";
@@ -112,6 +116,8 @@ export class ListService {
     index?: number;
     afterListPublicId?: string;
     beforeListPublicId?: string;
+    belowListPublicId?: string;
+    aboveListPublicId?: string;
   }) {
     const list = await assertFound(
       listRepo.getWorkspaceAndListIdByListPublicId(db, input.listPublicId),
@@ -131,24 +137,17 @@ export class ListService {
       type: list.boardType,
     });
 
-    const slot = await resolveSlot(
-      {
-        index: input.index,
-        after: input.afterListPublicId,
-        before: input.beforeListPublicId,
-      },
-      {
-        after: "afterListPublicId",
-        before: "beforeListPublicId",
-        sibling: "list on the same board",
-      },
-      async (publicId) => {
-        const anchor = await listRepo.getByPublicId(db, publicId);
-        return anchor?.boardId === list.boardId && anchor.id !== list.id
-          ? anchor.id
-          : undefined;
-      },
-    );
+    // Stacking moves are anchored vertically to another list in the same
+    // horizontal slot; plain moves use the horizontal index/after/before slot.
+    const verticalGiven = [
+      input.belowListPublicId,
+      input.aboveListPublicId,
+    ].filter((value) => value !== undefined);
+    if (verticalGiven.length > 1)
+      throw new BadRequestException(
+        "Pass only one of belowListPublicId or aboveListPublicId",
+      );
+    const verticalAnchor = input.belowListPublicId ?? input.aboveListPublicId;
 
     let result: { name: string; publicId: string } | undefined;
 
@@ -160,7 +159,41 @@ export class ListService {
       );
     }
 
-    if (slot) result = await listRepo.reorder(db, { listId: list.id, slot });
+    if (verticalAnchor) {
+      const anchor = await listRepo.getByPublicId(db, verticalAnchor);
+      if (!anchor || anchor.boardId !== list.boardId || anchor.id === list.id)
+        throw new BadRequestException(
+          `${verticalAnchor} must be another list on the same board`,
+        );
+      const stacked = await listRepo.reorderStack(db, {
+        listId: list.id,
+        anchorPublicId: verticalAnchor,
+        place: input.belowListPublicId ? "after" : "before",
+      });
+      if (!stacked)
+        throw new InternalServerErrorException("Failed to update list");
+      result = stacked;
+    } else {
+      const slot = await resolveSlot(
+        {
+          index: input.index,
+          after: input.afterListPublicId,
+          before: input.beforeListPublicId,
+        },
+        {
+          after: "afterListPublicId",
+          before: "beforeListPublicId",
+          sibling: "list on the same board",
+        },
+        async (publicId) => {
+          const anchor = await listRepo.getByPublicId(db, publicId);
+          return anchor?.boardId === list.boardId && anchor.id !== list.id
+            ? anchor.id
+            : undefined;
+        },
+      );
+      if (slot) result = await listRepo.reorder(db, { listId: list.id, slot });
+    }
 
     if (!result)
       throw new InternalServerErrorException("Failed to update list");

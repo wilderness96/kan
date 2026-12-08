@@ -40,6 +40,20 @@ export const UpdateListSchema = z.object({
     .min(12)
     .optional()
     .describe("Put the list straight before this list. Use instead of index."),
+  belowListPublicId: z
+    .string()
+    .min(12)
+    .optional()
+    .describe(
+      "Stack the list directly below this list, sharing its horizontal slot.",
+    ),
+  aboveListPublicId: z
+    .string()
+    .min(12)
+    .optional()
+    .describe(
+      "Stack the list directly above this list, sharing its horizontal slot.",
+    ),
 });
 
 export class UpdateListDto extends createZodDto(UpdateListSchema) {}

@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, ne, sql } from "drizzle-orm";
 import { generateKeyBetween } from "fractional-indexing";
 
 import type { dbClient } from "@kan/db/client";
@@ -172,7 +172,96 @@ export const reorder = async (
         position: generateKeyBetween(
           ...(await neighbours(tx, list.boardId, args.slot, args.listId)),
         ),
+        // A horizontal move lands the list in a slot of its own, so clear any
+        // vertical offset it carried in its previous stack.
+        stackPosition: null,
       })
+      .where(eq(lists.id, args.listId))
+      .returning({ publicId: lists.publicId, name: lists.name });
+
+    return updatedList;
+  });
+};
+
+/**
+ * Stack a list relative to another list in the same horizontal slot. The moved
+ * list adopts the anchor's `position` (joining its stack) and receives a
+ * `stackPosition` placing it immediately after (`place: "after"`) or before
+ * (`place: "before"`) the anchor. `stackPosition` reserves NULL for the top of
+ * a stack, so neighbour bounds may be null and pass straight through to
+ * `generateKeyBetween`.
+ */
+export const reorderStack = async (
+  db: dbClient,
+  args: {
+    listId: number;
+    anchorPublicId: string;
+    place: "after" | "before";
+  },
+) => {
+  return db.transaction(async (tx) => {
+    const list = await tx.query.lists.findFirst({
+      columns: { boardId: true },
+      where: and(eq(lists.id, args.listId), isNull(lists.deletedAt)),
+    });
+    if (!list) throw new Error(`List not found for ID ${args.listId}`);
+
+    const anchor = await tx.query.lists.findFirst({
+      columns: { id: true, position: true, stackPosition: true },
+      where: and(
+        eq(lists.publicId, args.anchorPublicId),
+        isNull(lists.deletedAt),
+      ),
+    });
+    if (!anchor)
+      throw new Error(`Anchor list not found: ${args.anchorPublicId}`);
+    if (anchor.id === args.listId)
+      throw new Error("A list cannot be stacked relative to itself");
+
+    // Slot-mates of the anchor (moved list excluded) in stack order, locked so
+    // concurrent stackers can't derive the same stackPosition.
+    const slotLists = await tx
+      .select({ id: lists.id, stackPosition: lists.stackPosition })
+      .from(lists)
+      .where(
+        and(
+          eq(lists.boardId, list.boardId),
+          anchor.position === null
+            ? isNull(lists.position)
+            : eq(lists.position, anchor.position),
+          isNull(lists.deletedAt),
+          ne(lists.id, args.listId),
+        ),
+      )
+      .orderBy(sql`${lists.stackPosition} ASC NULLS FIRST`, asc(lists.id))
+      .for("no key update");
+
+    const anchorIndex = slotLists.findIndex((row) => row.id === anchor.id);
+    if (anchorIndex === -1)
+      throw new Error("Anchor list is missing from its own slot");
+
+    let stackPosition: string | null;
+    if (args.place === "before" && anchor.stackPosition === null) {
+      // Nothing sorts above NULL, so materialise the anchor to a real key and
+      // let the moved list take over the top of the stack.
+      stackPosition = null;
+      const next = slotLists[anchorIndex + 1]?.stackPosition ?? null;
+      await tx
+        .update(lists)
+        .set({ stackPosition: generateKeyBetween(null, next) })
+        .where(eq(lists.id, anchor.id));
+    } else {
+      const below = slotLists[anchorIndex + 1]?.stackPosition ?? null;
+      const above = slotLists[anchorIndex - 1]?.stackPosition ?? null;
+      stackPosition =
+        args.place === "after"
+          ? generateKeyBetween(anchor.stackPosition, below)
+          : generateKeyBetween(above, anchor.stackPosition);
+    }
+
+    const [updatedList] = await tx
+      .update(lists)
+      .set({ position: anchor.position, stackPosition })
       .where(eq(lists.id, args.listId))
       .returning({ publicId: lists.publicId, name: lists.name });
 

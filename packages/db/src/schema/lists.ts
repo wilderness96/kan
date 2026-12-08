@@ -24,6 +24,13 @@ export const lists = pgTable(
     name: varchar("name", { length: 255 }).notNull(),
     index: integer("index").notNull().default(0),
     position: positionKey("position"),
+    /**
+     * Vertical offset within the list's horizontal `position` slot. Lists that
+     * share a `position` form a stack, ordered by `stackPosition` (NULL sorts
+     * first, i.e. the top). NULL means the list is unstacked, so pre-existing
+     * boards render as a single row.
+     */
+    stackPosition: positionKey("stackPosition"),
     createdBy: uuid("createdBy").references(() => users.id, {
       onDelete: "set null",
     }),
