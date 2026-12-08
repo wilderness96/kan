@@ -15,12 +15,7 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import {
-  arrayMove,
-  horizontalListSortingStrategy,
-  SortableContext,
-  sortableKeyboardCoordinates,
-} from "@dnd-kit/sortable";
+import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { t } from "@lingui/core/macro";
 import { keepPreviousData, useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -41,7 +36,7 @@ import { env } from "@kan/shared/env";
 
 import type { BoardView } from "./components/ViewToggle";
 import type { DragData } from "./dnd/types";
-import type { BoardCard, BoardList } from "./types";
+import type { BoardCard } from "./types";
 import type { UpdateCardInput } from "~/utils/cardMutations";
 import Button from "~/components/Button";
 import { DeleteLabelConfirmation } from "~/components/DeleteLabelConfirmation";
@@ -86,6 +81,7 @@ import ViewToggle from "./components/ViewToggle";
 import VisibilityButton from "./components/VisibilityButton";
 import { createBoardCollisionDetection } from "./dnd/collision";
 import { selectResolvedBoard } from "./resolveBoard";
+import { groupIntoStacks, resolveListDrop } from "./stacks";
 import { useCardQuickActions } from "./useCardQuickActions";
 
 interface UpdateBoardInput {
@@ -285,15 +281,46 @@ export default function BoardPage({ isTemplate }: { isTemplate?: boolean }) {
           const moved = oldBoard.lists.find(
             (list) => list.publicId === args.listPublicId,
           );
-          const { afterListPublicId, beforeListPublicId } = args.data;
-          const lists = oldBoard.lists.filter((list) => list !== moved);
-          const anchor = lists.findIndex(
-            (list) =>
-              list.publicId === (afterListPublicId ?? beforeListPublicId),
-          );
-          if (!moved || anchor === -1) return oldBoard;
+          if (!moved) return oldBoard;
 
-          lists.splice(afterListPublicId ? anchor + 1 : anchor, 0, moved);
+          const {
+            afterListPublicId,
+            beforeListPublicId,
+            belowListPublicId,
+            aboveListPublicId,
+          } = args.data;
+          const lists = oldBoard.lists.filter((list) => list !== moved);
+
+          // Stacking move: the list joins the anchor's column at the anchor's
+          // horizontal position, right above or below it.
+          if (belowListPublicId || aboveListPublicId) {
+            const anchorIndex = lists.findIndex(
+              (list) =>
+                list.publicId === (belowListPublicId ?? aboveListPublicId),
+            );
+            if (anchorIndex === -1) return oldBoard;
+            const joined = {
+              ...moved,
+              position: lists[anchorIndex]?.position ?? null,
+              stackPosition: null,
+            };
+            lists.splice(
+              belowListPublicId ? anchorIndex + 1 : anchorIndex,
+              0,
+              joined,
+            );
+            return { ...oldBoard, lists };
+          }
+
+          // Horizontal move: the list becomes its own slot. It is left
+          // unpositioned optimistically until the server assigns a fresh key.
+          const anchorPublicId = afterListPublicId ?? beforeListPublicId;
+          const anchor = anchorPublicId
+            ? lists.findIndex((list) => list.publicId === anchorPublicId)
+            : lists.length;
+          if (anchorPublicId && anchor === -1) return oldBoard;
+          const solo = { ...moved, position: null, stackPosition: null };
+          lists.splice(afterListPublicId ? anchor + 1 : anchor, 0, solo);
           return { ...oldBoard, lists };
         });
 
@@ -437,7 +464,6 @@ export default function BoardPage({ isTemplate }: { isTemplate?: boolean }) {
     string,
     BoardCard[]
   > | null>(null);
-  const [dragListOrder, setDragListOrder] = useState<BoardList[] | null>(null);
   const lastOverIdRef = useRef<UniqueIdentifier | null>(null);
 
   useEffect(() => {
@@ -457,15 +483,9 @@ export default function BoardPage({ isTemplate }: { isTemplate?: boolean }) {
   }, [boardData]);
 
   const cardsByList = dragCardsByList ?? baseCardsByList;
-  const lists = useMemo(
-    () => dragListOrder ?? boardData?.lists ?? [],
-    [dragListOrder, boardData?.lists],
-  );
-  // See the comment in CardList.tsx: dnd-kit disables the reflow
-  // transition for a frame whenever the items array reference changes, so
-  // this needs to stay stable across renders that don't actually reorder
-  // the lists.
-  const listIds = useMemo(() => lists.map((list) => list.publicId), [lists]);
+  const lists = useMemo(() => boardData?.lists ?? [], [boardData]);
+  // Lists sharing a horizontal `position` render together as one stacked column.
+  const stacks = useMemo(() => groupIntoStacks(lists), [lists]);
 
   const collisionDetectionStrategy: CollisionDetection = useMemo(
     () => createBoardCollisionDetection(lastOverIdRef),
@@ -563,39 +583,43 @@ export default function BoardPage({ isTemplate }: { isTemplate?: boolean }) {
     const activeIdStr = String(active.id);
 
     if (activeData?.type === "LIST") {
-      const currentLists = boardData?.lists;
-      if (
-        !over ||
-        !canEditList ||
-        isPlaceholderPublicId(activeIdStr) ||
-        !currentLists
-      ) {
+      if (!over || !canEditList || isPlaceholderPublicId(activeIdStr)) {
         return;
       }
       if (getEventData(over)?.type !== "LIST") return;
 
-      const oldIndex = currentLists.findIndex(
-        (list) => list.publicId === active.id,
-      );
-      const newIndex = currentLists.findIndex(
-        (list) => list.publicId === over.id,
-      );
-      if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return;
+      // Resolve where the list landed from the dragged list's current centre
+      // relative to the target list: over it => join its stack, beside it =>
+      // a new slot.
+      const draggedRect = active.rect.current.translated;
+      if (!draggedRect) return;
 
-      const newOrder = arrayMove(currentLists, oldIndex, newIndex);
-      setDragListOrder(newOrder);
-      const after = newOrder[newIndex - 1]?.publicId;
-      const before = newOrder[newIndex + 1]?.publicId;
-
-      updateListMutation.mutate(
-        {
-          listPublicId: activeIdStr,
-          data: after
-            ? { afterListPublicId: after }
-            : { beforeListPublicId: before },
+      const intent = resolveListDrop({
+        draggedPublicId: activeIdStr,
+        targetPublicId: String(over.id),
+        draggedCenter: {
+          x: draggedRect.left + draggedRect.width / 2,
+          y: draggedRect.top + draggedRect.height / 2,
         },
-        { onSettled: () => setDragListOrder(null) },
-      );
+        targetRect: {
+          left: over.rect.left,
+          top: over.rect.top,
+          width: over.rect.width,
+          height: over.rect.height,
+        },
+      });
+      if (!intent) return;
+
+      const data =
+        intent.kind === "stack"
+          ? intent.place === "below"
+            ? { belowListPublicId: intent.anchorPublicId }
+            : { aboveListPublicId: intent.anchorPublicId }
+          : intent.place === "after"
+            ? { afterListPublicId: intent.anchorPublicId }
+            : { beforeListPublicId: intent.anchorPublicId };
+
+      updateListMutation.mutate({ listPublicId: activeIdStr, data });
       return;
     }
 
@@ -1026,38 +1050,42 @@ export default function BoardPage({ isTemplate }: { isTemplate?: boolean }) {
                       onDragOver={handleDragOver}
                       onDragEnd={handleDragEnd}
                     >
-                      <SortableContext
-                        items={listIds}
-                        strategy={horizontalListSortingStrategy}
-                      >
-                        <div className="flex w-max">
-                          <div className="min-w-[10px] md:min-w-8" />
-                          {lists.map((list) => (
-                            <List
-                              key={`list.${list.publicId}`}
-                              list={list}
-                              cardCount={
-                                (cardsByList[list.publicId] ?? list.cards)
-                                  .length
-                              }
-                              setSelectedPublicListId={(publicListId) => {
-                                setNewCardInitialDueDate(null);
-                                setSelectedPublicListId(publicListId);
-                              }}
-                            >
-                              <CardList
-                                listPublicId={list.publicId}
-                                cards={cardsByList[list.publicId] ?? list.cards}
-                                cardPrefix={boardData.workspace.cardPrefix}
-                                canEditCard={!!canEditCard}
-                                freezeHeight={dragCardsByList !== null}
-                                getCardHref={getCardHref}
-                              />
-                            </List>
-                          ))}
-                          <div className="min-w-[calc(100vw-18rem)] md:min-w-3" />
-                        </div>
-                      </SortableContext>
+                      <div className="flex w-max items-start">
+                        <div className="min-w-[10px] md:min-w-8" />
+                        {stacks.map((stack) => (
+                          <div
+                            key={stack.key}
+                            className="mr-5 flex snap-start flex-col gap-2 md:snap-align-none"
+                          >
+                            {stack.lists.map((list) => (
+                              <List
+                                key={`list.${list.publicId}`}
+                                list={list}
+                                cardCount={
+                                  (cardsByList[list.publicId] ?? list.cards)
+                                    .length
+                                }
+                                setSelectedPublicListId={(publicListId) => {
+                                  setNewCardInitialDueDate(null);
+                                  setSelectedPublicListId(publicListId);
+                                }}
+                              >
+                                <CardList
+                                  listPublicId={list.publicId}
+                                  cards={
+                                    cardsByList[list.publicId] ?? list.cards
+                                  }
+                                  cardPrefix={boardData.workspace.cardPrefix}
+                                  canEditCard={!!canEditCard}
+                                  freezeHeight={dragCardsByList !== null}
+                                  getCardHref={getCardHref}
+                                />
+                              </List>
+                            ))}
+                          </div>
+                        ))}
+                        <div className="min-w-[calc(100vw-18rem)] md:min-w-3" />
+                      </div>
                       {/* Portalled so the scroll container's stacking and offsets can't clip or shift it. */}
                       {createPortal(
                         <DragOverlay

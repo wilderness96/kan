@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useSortable } from "@dnd-kit/sortable";
+import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { t } from "@lingui/core/macro";
 import { useForm, useWatch } from "react-hook-form";
@@ -101,35 +101,42 @@ export default function List({
   const {
     attributes,
     listeners,
-    setNodeRef,
-    setActivatorNodeRef,
+    setNodeRef: setDragNodeRef,
     transform,
-    transition,
     isDragging,
-  } = useSortable({
+  } = useDraggable({
     id: list.publicId,
     data: { type: "LIST" } satisfies ListDragData,
-    disabled: { draggable: !canDrag, droppable: false },
+    disabled: !canDrag,
+  });
+  // Lists are drop targets so a dragged list can resolve where it lands
+  // (join this list's stack, or a new slot beside it).
+  const { setNodeRef: setDropNodeRef, isOver } = useDroppable({
+    id: list.publicId,
+    data: { type: "LIST" } satisfies ListDragData,
+    disabled: isPlaceholderPublicId(list.publicId),
   });
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
+  const style = { transform: CSS.Translate.toString(transform) };
 
   return (
     <div
       data-board-draggable
       ref={(node) => {
-        setNodeRef(node);
-        // Stops Space and Enter in the name input from starting a drag.
-        setActivatorNodeRef(node);
+        setDragNodeRef(node);
+        setDropNodeRef(node);
       }}
       style={style}
       {...attributes}
       {...listeners}
-      className={`group/list mr-5 h-fit max-w-[18rem] min-w-[18rem] snap-start rounded-lg bg-light-200 py-2 pr-1 pl-2 text-neutral-900 md:snap-align-none dark:bg-dark-100 dark:text-dark-1000 ${
-        canDrag ? (isDragging ? "cursor-grabbing" : "cursor-grab") : ""
+      className={`group/list h-fit max-w-[18rem] min-w-[18rem] rounded-lg bg-light-200 py-2 pr-1 pl-2 text-neutral-900 transition-shadow dark:bg-dark-100 dark:text-dark-1000 ${
+        isOver && !isDragging ? "ring-2 ring-light-400 dark:ring-dark-500" : ""
+      } ${
+        canDrag
+          ? isDragging
+            ? "cursor-grabbing opacity-40"
+            : "cursor-grab"
+          : ""
       }`}
     >
       <div className="mb-1 flex items-center justify-between">

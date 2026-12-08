@@ -67,6 +67,8 @@ export function NewListForm({
             boardPublicId,
             cards: [],
             index: oldBoard.lists.length,
+            position: null,
+            stackPosition: null,
           };
 
           const updatedLists = [...oldBoard.lists, newList];

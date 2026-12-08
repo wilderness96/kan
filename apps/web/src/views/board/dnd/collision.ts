@@ -21,10 +21,15 @@ export function createBoardCollisionDetection(lastOverIdRef: {
     const activeData = getData(args.active);
 
     if (activeData?.type === "LIST") {
+      // Drop targets are the *other* lists; the dragged list can't be its own
+      // target. closestCenter picks the nearest, and the board view resolves
+      // above/below vs. beside from the pointer geometry.
       return closestCenter({
         ...args,
         droppableContainers: args.droppableContainers.filter(
-          (container) => getData(container)?.type === "LIST",
+          (container) =>
+            getData(container)?.type === "LIST" &&
+            container.id !== args.active.id,
         ),
       });
     }

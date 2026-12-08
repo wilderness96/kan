@@ -305,6 +305,10 @@ export type BoardDetailDtoOutputListsItem = {
   publicId: string;
   name: string;
   index: number;
+  /** @nullable */
+  position: string | null;
+  /** @nullable */
+  stackPosition: string | null;
   cards: BoardDetailDtoOutputListsItemCardsItem[];
 };
 
@@ -491,6 +495,10 @@ export type BoardBySlugDtoOutputListsItem = {
   publicId: string;
   name: string;
   index: number;
+  /** @nullable */
+  position: string | null;
+  /** @nullable */
+  stackPosition: string | null;
   cards: BoardBySlugDtoOutputListsItemCardsItem[];
 };
 
@@ -1304,6 +1312,16 @@ export interface UpdateListDto {
      * @minLength 12
      */
   beforeListPublicId?: string;
+  /**
+     * Stack the list directly below this list, sharing its horizontal slot.
+     * @minLength 12
+     */
+  belowListPublicId?: string;
+  /**
+     * Stack the list directly above this list, sharing its horizontal slot.
+     * @minLength 12
+     */
+  aboveListPublicId?: string;
 }
 
 export interface InviteMemberDto {
