@@ -1,16 +1,14 @@
-import type { BoardList } from "./types";
-
 /**
  * A vertical stack of lists that share one horizontal `position` slot — what
  * the board renders as a single column. Lists are ordered top to bottom.
  */
-export interface ListStack {
+export interface ListStack<T> {
   /** Stable render key. Positions are unique per stack; null-position lists
    *  (legacy, unpositioned) each get their own stack keyed by their publicId. */
   key: string;
   /** The shared horizontal slot, or null for an unpositioned list. */
   position: string | null;
-  lists: BoardList[];
+  lists: T[];
 }
 
 /**
@@ -19,8 +17,10 @@ export interface ListStack {
  * walks them in order and starts a new stack whenever the position changes. A
  * null position never groups (each unpositioned list stands alone).
  */
-export function groupIntoStacks(lists: BoardList[]): ListStack[] {
-  const stacks: ListStack[] = [];
+export function groupIntoStacks<
+  T extends { publicId: string; position: string | null },
+>(lists: T[]): ListStack<T>[] {
+  const stacks: ListStack<T>[] = [];
   for (const list of lists) {
     const last = stacks[stacks.length - 1];
     if (last && list.position !== null && last.position === list.position) {

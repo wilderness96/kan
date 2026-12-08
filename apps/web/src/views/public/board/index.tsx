@@ -20,6 +20,7 @@ import { usePopup } from "~/providers/popup";
 import { formatToArray } from "~/utils/helpers";
 import Card from "~/views/board/components/Card";
 import Filters from "~/views/board/components/Filters";
+import { groupIntoStacks } from "~/views/board/stacks";
 import { CardModal } from "./CardModal";
 
 const HIDE_POWERED_BY =
@@ -184,58 +185,66 @@ export default function PublicBoardView() {
                 <Button href={`/${workspaceSlug}`}>{t`View workspace`}</Button>
               </div>
             ) : (
-              <div className="flex">
+              <div className="flex items-start">
                 <div className="min-w-[10px] md:min-w-8" />
-                {data?.lists.map((list) => (
-                  <div
-                    key={list.publicId}
-                    className="mr-5 h-fit max-w-[18rem] min-w-[18rem] snap-start rounded-lg bg-light-200 py-2 pr-1 pl-2 text-neutral-900 md:snap-align-none dark:bg-dark-100 dark:text-dark-1000"
-                  >
-                    <div className="flex justify-between">
-                      <span className="mb-1 block px-3 py-1 text-sm font-medium text-neutral-900 dark:text-dark-1000">
-                        {list.name}
-                      </span>
-                      <span className="px-2 py-1 text-[11px] text-light-800 tabular-nums dark:text-dark-800">
-                        {list.cards.length}
-                      </span>
+                {data &&
+                  groupIntoStacks(data.lists).map((stack) => (
+                    <div
+                      key={stack.key}
+                      className="mr-5 flex snap-start flex-col gap-2 md:snap-align-none"
+                    >
+                      {stack.lists.map((list) => (
+                        <div
+                          key={list.publicId}
+                          className="h-fit max-w-[18rem] min-w-[18rem] rounded-lg bg-light-200 py-2 pr-1 pl-2 text-neutral-900 dark:bg-dark-100 dark:text-dark-1000"
+                        >
+                          <div className="flex justify-between">
+                            <span className="mb-1 block px-3 py-1 text-sm font-medium text-neutral-900 dark:text-dark-1000">
+                              {list.name}
+                            </span>
+                            <span className="px-2 py-1 text-[11px] text-light-800 tabular-nums dark:text-dark-800">
+                              {list.cards.length}
+                            </span>
+                          </div>
+                          <div className="scrollbar-track-rounded-[4px] scrollbar-thumb-rounded-[4px] scrollbar-w-[8px] z-10 -mt-0.5 -ml-1 scrollbar h-full max-h-[calc(100dvh-265px)] min-h-8 overflow-y-auto pt-0.5 pr-1 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pl-1 dark:scrollbar-thumb-dark-600 dark:scrollbar-track-dark-100">
+                            {list.cards.map((card) => {
+                              return (
+                                <Link
+                                  key={card.publicId}
+                                  href={{
+                                    pathname: router.pathname,
+                                    query: {
+                                      ...router.query,
+                                      workspaceSlug: data.workspace.slug,
+                                      boardSlug: [data.slug, card.publicId],
+                                    },
+                                  }}
+                                  className={`mb-2 flex cursor-pointer! flex-col`}
+                                  shallow={true}
+                                  onClick={() => {
+                                    openModal("CARD");
+                                  }}
+                                >
+                                  <Card
+                                    title={card.title}
+                                    labels={card.labelPublicIds.flatMap(
+                                      (id) => labelsById.get(id) ?? [],
+                                    )}
+                                    checklists={card.checklists}
+                                    members={[]}
+                                    description={card.description}
+                                    comments={card.comments}
+                                    attachments={card.attachments}
+                                    dueDate={card.dueDate ?? null}
+                                  />
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                    <div className="scrollbar-track-rounded-[4px] scrollbar-thumb-rounded-[4px] scrollbar-w-[8px] z-10 -mt-0.5 -ml-1 scrollbar h-full max-h-[calc(100dvh-265px)] min-h-8 overflow-y-auto pt-0.5 pr-1 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pl-1 dark:scrollbar-thumb-dark-600 dark:scrollbar-track-dark-100">
-                      {list.cards.map((card) => {
-                        return (
-                          <Link
-                            key={card.publicId}
-                            href={{
-                              pathname: router.pathname,
-                              query: {
-                                ...router.query,
-                                workspaceSlug: data.workspace.slug,
-                                boardSlug: [data.slug, card.publicId],
-                              },
-                            }}
-                            className={`mb-2 flex cursor-pointer! flex-col`}
-                            shallow={true}
-                            onClick={() => {
-                              openModal("CARD");
-                            }}
-                          >
-                            <Card
-                              title={card.title}
-                              labels={card.labelPublicIds.flatMap(
-                                (id) => labelsById.get(id) ?? [],
-                              )}
-                              checklists={card.checklists}
-                              members={[]}
-                              description={card.description}
-                              comments={card.comments}
-                              attachments={card.attachments}
-                              dueDate={card.dueDate ?? null}
-                            />
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
+                  ))}
                 <div className="min-w-[calc(100vw-18rem)] md:min-w-3" />
               </div>
             )}
